@@ -21,6 +21,16 @@
 ############################################################################
 
 ifeq ($(CONFIG_TESTING_OSTEST),y)
+# Map the imported source guards to the TizenRT facilities selected
+# in Kconfig. Keep these aliases local to the objects that use them.
+ifeq ($(CONFIG_TESTING_OSTEST_SPECIFIC),y)
+  ostest_main$(OBJEXT): CFLAGS += -DCONFIG_TLS_NELEM=$(CONFIG_NPTHREAD_KEYS)
+endif
+ifeq ($(CONFIG_TESTING_OSTEST_SETJMP),y)
+  ostest_main$(OBJEXT): CFLAGS += -DCONFIG_ARCH_SETJMP_H=1
+endif
+ostest_main$(OBJEXT) cancel$(OBJEXT) pthread_rwlock_cancel$(OBJEXT): CFLAGS += -DCONFIG_TLS_NCLEANUP=$(or $(CONFIG_PTHREAD_CLEANUP_STACKSIZE),0)
+
 CSRCS += ostest_main.c
 ifeq ($(CONFIG_TESTING_OSTEST_AIO),y)
   CSRCS += aio.c
