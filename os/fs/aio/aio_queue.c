@@ -123,7 +123,10 @@ int aio_queue(FAR struct aio_container_s *aioc, worker_t worker)
 
 	ret = work_queue(LPWORK, &aioc->aioc_work, worker, aioc, 0);
 	if (ret < 0) {
-		FAR struct aiocb *aiocbp = aioc->aioc_aiocbp;
+#ifdef CONFIG_PRIORITY_INHERITANCE
+		lpwork_restorepriority(aioc->aioc_prio);
+#endif
+		FAR struct aiocb *aiocbp = aioc_decant(aioc);
 		DEBUGASSERT(aiocbp);
 
 		aiocbp->aio_result = ret;

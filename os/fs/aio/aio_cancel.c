@@ -172,15 +172,15 @@ int aio_cancel(int fildes, FAR struct aiocb *aiocbp)
 
 				status = work_cancel(LPWORK, &aioc->aioc_work);
 				if (status >= 0) {
+#ifdef CONFIG_PRIORITY_INHERITANCE
+					lpwork_restorepriority(aioc->aioc_prio);
+#endif
+					aiocbp = aioc_decant(aioc);
 					aiocbp->aio_result = -ECANCELED;
 					ret = AIO_CANCELED;
 				} else {
 					ret = AIO_NOTCANCELED;
 				}
-
-				/* Remove the container from the list of pending transfers */
-
-				(void)aioc_decant(aioc);
 			}
 		}
 	} else {
@@ -207,13 +207,12 @@ int aio_cancel(int fildes, FAR struct aiocb *aiocbp)
 
 				status = work_cancel(LPWORK, &aioc->aioc_work);
 
-				/* Remove the container from the list of pending transfers */
-
 				next = (FAR struct aio_container_s *)aioc->aioc_link.flink;
-				aiocbp = aioc_decant(aioc);
-				DEBUGASSERT(aiocbp);
-
 				if (status >= 0) {
+#ifdef CONFIG_PRIORITY_INHERITANCE
+					lpwork_restorepriority(aioc->aioc_prio);
+#endif
+					aiocbp = aioc_decant(aioc);
 					aiocbp->aio_result = -ECANCELED;
 					if (ret != AIO_NOTCANCELED) {
 						ret = AIO_CANCELED;

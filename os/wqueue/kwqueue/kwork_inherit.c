@@ -68,6 +68,13 @@
  * Private Data
  ****************************************************************************/
 
+/* All LP workers service the same queue.  Several outstanding requests
+ * (e.g. lio_listio) can require the same priority, or finish out of order.
+ */
+
+static uint16_t g_boostrefs[CONFIG_SCHED_LPWORKPRIOMAX + 1];
+static uint8_t g_maxboost;
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -96,10 +103,6 @@ static void lpwork_boostworker(pid_t wpid, uint8_t reqprio)
 
 	wtcb = sched_gettcb(wpid);
 	DEBUGASSERT(wtcb);
-
-	/* REVISIT: Priority multi-boost is not supported */
-
-	DEBUGASSERT(wtcb->boost_priority == 0);
 
 	/* If the priority of the client thread is greater than the base priority
 	 * of the worker thread, then we may need to adjust the worker thread's
@@ -141,8 +144,7 @@ static void lpwork_boostworker(pid_t wpid, uint8_t reqprio)
  *   priority of the worker thread.
  *
  * Parameters:
- *   reqprio - Previously requested minimum worker thread priority to be
- *     "unboosted"
+ *   reqprio - Highest remaining requested worker priority
  *
  * Return Value:
  *   None
@@ -158,13 +160,9 @@ static void lpwork_restoreworker(pid_t wpid, uint8_t reqprio)
 	wtcb = sched_gettcb(wpid);
 	DEBUGASSERT(wtcb);
 
-	/* REVISIT: Priority multi-boost is not supported. */
+	/* Keep the highest priority still requested by another client. */
 
-	DEBUGASSERT(wtcb->boost_priority == reqprio);
-
-	/* Clear the thread's boost priority. */
-
-	wtcb->boost_priority = 0;
+	wtcb->boost_priority = reqprio > wtcb->base_priority ? reqprio : 0;
 
 	/* Was the priority of the worker thread boosted? If so, then drop its
 	 * priority back to the correct level.  What is the correct level?
@@ -180,7 +178,7 @@ static void lpwork_restoreworker(pid_t wpid, uint8_t reqprio)
 		 * held by wtcb, then this value will be overwritten.
 		 */
 
-		wpriority = wtcb->base_priority;
+		wpriority = wtcb->boost_priority ? wtcb->boost_priority : wtcb->base_priority;
 
 		/* Try to find the highest priority across all the tasks that are
 		 * waiting for any semaphore held by wtcb.
@@ -237,11 +235,16 @@ void lpwork_boostpriority(uint8_t reqprio)
 	flags = enter_critical_section();
 	sched_lock();
 
+	g_boostrefs[reqprio]++;
+	if (reqprio > g_maxboost) {
+		g_maxboost = reqprio;
+	}
+
 	/* Adjust the priority of every worker thread */
 
 	struct lp_wqueue_s *lwq = get_lpwork();
 	for (wndx = 0; wndx < CONFIG_SCHED_LPNTHREADS; wndx++) {
-		lpwork_boostworker(lwq->worker[wndx].pid, reqprio);
+		lpwork_boostworker(lwq->worker[wndx].pid, g_maxboost);
 	}
 
 	sched_unlock();
@@ -282,11 +285,19 @@ void lpwork_restorepriority(uint8_t reqprio)
 	flags = enter_critical_section();
 	sched_lock();
 
+	DEBUGASSERT(g_boostrefs[reqprio] > 0);
+	if (g_boostrefs[reqprio] > 0) {
+		g_boostrefs[reqprio]--;
+	}
+	while (g_maxboost > 0 && g_boostrefs[g_maxboost] == 0) {
+		g_maxboost--;
+	}
+
 	/* Adjust the priority of every worker thread */
 
 	struct lp_wqueue_s *lwq = get_lpwork();
 	for (wndx = 0; wndx < CONFIG_SCHED_LPNTHREADS; wndx++) {
-		lpwork_restoreworker(lwq->worker[wndx].pid, reqprio);
+		lpwork_restoreworker(lwq->worker[wndx].pid, g_maxboost);
 	}
 
 	sched_unlock();

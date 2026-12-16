@@ -56,6 +56,7 @@
 
 #include <tinyara/config.h>
 
+#include <tinyara/clock.h>
 #include <sched.h>
 #include <signal.h>
 #include <aio.h>
@@ -137,47 +138,52 @@
 int aio_suspend(FAR const struct aiocb *const list[], int nent, FAR const struct timespec *timeout)
 {
 	sigset_t set;
-	int ret;
+	struct timespec remaining;
+	clock_t start = 0;
 	int i;
 
 	DEBUGASSERT(list);
 
-	/* Lock the scheduler so that no I/O events can complete on the worker
-	 * thread until we set our wait set up.  Pre-emption will, of course, be
-	 * re-enabled while we are waiting for the signal.
+	sigemptyset(&set);
+	sigaddset(&set, SIGPOLL);
+	if (timeout) {
+		start = clock();
+	}
+
+	/* A pending SIGPOLL may belong to an earlier request or another
+	 * list.  Check the requested operations after every wakeup, keeping
+	 * the check and wait atomic with respect to the worker.
 	 */
 
 	sched_lock();
+	for (;;) {
+		for (i = 0; i < nent; i++) {
+			if (list[i] && list[i]->aio_result != -EINPROGRESS) {
+				sched_unlock();
+				return OK;
+			}
+		}
 
-	/* Check each entry in the list.  Break out of the loop if any entry
-	 * has completed.
-	 */
+		if (timeout) {
+			/* Unrelated completions must not restart the timeout. */
 
-	for (i = 0; i < nent; i++) {
-		/* Check if the I/O has completed */
+			clock_t elapsed = clock() - start;
+			int64_t ns = (int64_t)timeout->tv_sec * NSEC_PER_SEC + timeout->tv_nsec -
+						 (int64_t)elapsed * NSEC_PER_TICK;
+			if (ns <= 0) {
+				sched_unlock();
+				set_errno(EAGAIN);
+				return ERROR;
+			}
+			remaining.tv_sec = ns / NSEC_PER_SEC;
+			remaining.tv_nsec = ns % NSEC_PER_SEC;
+		}
 
-		if (list[i] && list[i]->aio_result != -EINPROGRESS) {
-			/* Yes, return success */
-
+		if (sigtimedwait(&set, NULL, timeout ? &remaining : NULL) < 0) {
 			sched_unlock();
-			return OK;
+			return ERROR;
 		}
 	}
-
-	/* Then wait for SIGPOLL.  On success sigtimedwait() will return the
-	 * signal number that cause the error (SIGPOLL).  It will set errno
-	 * appropriately for this function on errors.
-	 *
-	 * NOTE: If completion of the I/O causes other signals to be generated
-	 * first, then this will wake up and return EINTR instead of success.
-	 */
-
-	sigemptyset(&set);
-	sigaddset(&set, SIGPOLL);
-
-	ret = sigtimedwait(&set, NULL, timeout);
-	sched_unlock();
-	return ret >= 0 ? OK : ERROR;
 }
 
 #endif							/* CONFIG_FS_AIO */

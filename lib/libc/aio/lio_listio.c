@@ -60,6 +60,7 @@
 #include <signal.h>
 #include <aio.h>
 #include <assert.h>
+#include <debug.h>
 #include <errno.h>
 
 #include "lib_internal.h"
@@ -191,7 +192,12 @@ static void lio_sighandler(int signo, siginfo_t *info, void *ucontext)
 	/* Recover our private data from the AIO control block */
 
 	sighand = (FAR struct lio_sighand_s *)aiocbp->aio_priv;
-	DEBUGASSERT(sighand && sighand->list);
+	if (!sighand) {
+		/* Another queued SIGPOLL already completed this list. */
+		return;
+	}
+
+	DEBUGASSERT(sighand->list);
 	aiocbp->aio_priv = NULL;
 
 	/* Prevent any asynchronous I/O completions while the signal handler runs */
@@ -202,7 +208,17 @@ static void lio_sighandler(int signo, siginfo_t *info, void *ucontext)
 
 	ret = lio_checkio(sighand->list, sighand->nent);
 	if (ret != -EINPROGRESS) {
-		/* All pending I/O has completed */
+		/* Several completions can be queued before the first handler
+		 * runs.  Detach every reference before freeing the shared state.
+		 */
+
+		for (int i = 0; i < sighand->nent; i++) {
+			aiocbp = sighand->list[i];
+			if (aiocbp && aiocbp->aio_priv == sighand) {
+				aiocbp->aio_priv = NULL;
+			}
+		}
+
 		/* Restore the signal handler */
 
 		(void)sigaction(SIGPOLL, &sighand->oact, NULL);
