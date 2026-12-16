@@ -170,7 +170,7 @@ static void prepare_exit(struct tcb_s *tcb)
  *   as though exit() were called.
  *
  * Inputs:
- *   None
+ *   status - Exit status passed to _exit().
  *
  * Return Value:
  *   OK on success; or ERROR on failure
@@ -180,7 +180,7 @@ static void prepare_exit(struct tcb_s *tcb)
  *
  ****************************************************************************/
 
-int task_exit(void)
+int task_exit(int status)
 {
 	FAR struct tcb_s *dtcb;
 	FAR struct tcb_s *rtcb;
@@ -201,6 +201,17 @@ int task_exit(void)
 #else
 	dtcb = this_task();
 #endif
+
+	/* A direct _exit() still has to notify the parent and release group
+	 * resources while the exiting task is current.  exit() and pthread_exit()
+	 * have already claimed and run the hook.  Skip callbacks and stream
+	 * flushing on the direct path.
+	 */
+
+	if ((dtcb->flags & TCB_FLAG_EXIT_PROCESSING) == 0) {
+		dtcb->flags |= TCB_FLAG_EXIT_PROCESSING;
+		task_exithook(dtcb, status & 0xff, true);
+	}
 
 #ifdef CONFIG_PREFERENCE
 	preference_clear_callbacks(dtcb->pid);
@@ -265,13 +276,7 @@ int task_exit(void)
 	rtcb->irqcount++;
 #endif
 
-	/* Mark the TCB as inactive and delete it.  This does not go through
-	 * task_terminate(): exit() and pthread_exit() have already run
-	 * task_exithook() for this task, and running it a second time would
-	 * re-enter group cleanup.  Skipping it also gives the required _exit()
-	 * behavior of suppressing atexit() and on_exit() calls and leaving
-	 * buffered I/O unflushed.
-	 */
+	/* The exit hook has already run.  Release the TCB directly. */
 
 	dtcb->task_state = TSTATE_TASK_INACTIVE;
 
