@@ -56,6 +56,19 @@
 
 #include <tinyara/config.h>
 #include <stdio.h>
+#include <sched.h>
+#include <unistd.h>
+
+static volatile int g_repro_worker_done;
+
+static int hello_repro_worker(int argc, char *argv[])
+{
+	(void)argc;
+	(void)argv;
+
+	g_repro_worker_done = 1;
+	return 0;
+}
 
 /****************************************************************************
  * hello_main
@@ -67,6 +80,26 @@ int main(int argc, FAR char *argv[])
 int hello_main(int argc, char *argv[])
 #endif
 {
-	printf("Hello, World!!\n");
-	return 0;
+	unsigned long iteration = 0;
+	pid_t pid;
+
+	printf("[REPRO] Repeating natural task exit\n");
+	for (;;) {
+		g_repro_worker_done = 0;
+		pid = task_create("sched_free_repro", 100, 2048, hello_repro_worker, NULL);
+		if (pid < 0) {
+			printf("[REPRO] task_create failed\n");
+			usleep(10000);
+			continue;
+		}
+
+		while (!g_repro_worker_done) {
+			usleep(1000);
+		}
+
+		iteration++;
+		if ((iteration % 1000) == 0) {
+			printf("[REPRO] completed %lu iterations\n", iteration);
+		}
+	}
 }
