@@ -16,7 +16,7 @@
 #
 ###########################################################################
 
-name: QEMU Kernel TC
+name: QEMU Kernel TC and OSTest
 
 on:
   push:
@@ -34,15 +34,40 @@ concurrency:
 
 jobs:
   kernel-tc:
-    name: Run kernel_tc on qemu/build_test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: all
+            name: Run kernel_tc on qemu/build_test
+          - profile: cond
+            name: Run OSTest condition variables on qemu/build_test
+    name: ${{ matrix.name }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       EVIDENCE: tmp/qemu-kernel-tc
+      PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Select the condition variable test without priority inheritance
+        if: matrix.profile == 'cond'
+        run: |
+          # OSTest skips cond_test when priority inheritance is enabled.
+          config=build/configs/qemu/build_test/defconfig
+          sed -i -e '/^CONFIG_PRIORITY_INHERITANCE=y$/d' \
+                 -e '/^CONFIG_SEM_PREALLOCHOLDERS=/d' \
+                 -e '/^# CONFIG_TESTING_OSTEST_ALL is not set$/d' \
+                 -e '/^CONFIG_SCHED_LPWORKPRIOMAX=/d' \
+                 -e '/^CONFIG_TESTING_OSTEST_.*=y$/d' "$config"
+          cat >> "$config" <<'EOF'
+          # CONFIG_TESTING_OSTEST_ALL is not set
+          CONFIG_TESTING_OSTEST_COND=y
+          CONFIG_TESTING_OSTEST_WAITRESULT=y
+          EOF
 
       - name: Build qemu/build_test binary
         id: compile
@@ -75,22 +100,31 @@ jobs:
               "$RUNNER_TEMP/qemu" 2>&1 | tee "$EVIDENCE/qemu-build.log"
 
       - name: Run kernel_tc on QEMU
+        if: matrix.profile == 'all'
         id: kernel_tc
         run: |
           /usr/bin/python3 .github/workflows/scripts/run_kernel_tc.py "$RUNNER_TEMP/qemu/arm-softmmu/qemu-system-arm" \
               build/output/bin/tinyara "$EVIDENCE"
 
-      - name: Summarize QEMU kernel TC
+      - name: Run OSTest on a fresh QEMU guest
+        id: ostest
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && steps.emulator.outcome == 'success' }}
+        run: |
+          /usr/bin/python3 .github/workflows/scripts/run_ostest.py "$RUNNER_TEMP/qemu/arm-softmmu/qemu-system-arm" \
+              build/output/bin/tinyara "$EVIDENCE" "$PROFILE"
+
+      - name: Summarize QEMU tests
         if: always()
         env:
           BINARY: ${{ steps.compile.outcome }}
           EMULATOR: ${{ steps.emulator.outcome }}
           KERNEL_TC: ${{ steps.kernel_tc.outcome }}
+          OSTEST: ${{ steps.ostest.outcome }}
         run: |
           {
-            echo '## QEMU kernel TC'
+            echo "## QEMU tests ($PROFILE)"
             echo
-            echo "Binary build: $BINARY · QEMU build: $EMULATOR · kernel_tc: $KERNEL_TC"
+            echo "Binary build: $BINARY · QEMU build: $EMULATOR · kernel_tc: $KERNEL_TC · OSTest: $OSTEST"
             result=
             if [[ -f "$EVIDENCE/kernel-tc.txt" ]]; then
               result=$(< "$EVIDENCE/kernel-tc.txt")
@@ -113,6 +147,14 @@ jobs:
                 tail -n 10 "$uart" | sed -e 's/\r*$//' -e 's/^/    /'
               fi
             fi
+            if [[ -f "$EVIDENCE/ostest.txt" ]]; then
+              printf '\nOSTest: %s\n' "$(< "$EVIDENCE/ostest.txt")"
+            fi
+            uart="$EVIDENCE/ostest-uart.log"
+            if [[ "$OSTEST" == failure && -s "$uart" ]]; then
+              printf '\n### Last 20 OSTest UART lines\n\n'
+              tr -d '\000\r' < "$uart" | tail -n 20 | sed 's/^/    /'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect binary and effective configuration
@@ -125,11 +167,11 @@ jobs:
             cp build/output/bin/tinyara "$EVIDENCE/"
           fi
 
-      - name: Upload QEMU kernel TC evidence
+      - name: Upload QEMU test evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: qemu-kernel-tc-${{ github.run_attempt }}
+          name: qemu-kernel-tc-${{ matrix.profile }}-${{ github.run_attempt }}
           path: ${{ env.EVIDENCE }}/
           retention-days: 7
           if-no-files-found: warn
