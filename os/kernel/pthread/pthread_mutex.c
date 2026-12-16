@@ -87,7 +87,7 @@
 
 static void pthread_mutex_add(FAR struct pthread_mutex_s *mutex)
 {
-	FAR struct pthread_tcb_s *rtcb = (FAR struct pthread_tcb_s *)this_task();
+	FAR struct tcb_s *rtcb = this_task();
 	irqstate_t flags;
 
 	DEBUGASSERT(mutex->flink == NULL);
@@ -148,6 +148,10 @@ int pthread_mutex_take(FAR struct pthread_mutex_s *mutex)
 				 */
 
 				if ((mutex->flags & _PTHREAD_MFLAGS_INCONSISTENT) != 0) {
+					/* The wakeup transferred the semaphore, but the
+					 * inconsistent mutex is not added to our held list.
+					 */
+					(void)pthread_sem_give(&mutex->sem);
 					ret = EOWNERDEAD;
 				}
 
@@ -240,7 +244,7 @@ int pthread_mutex_give(FAR struct pthread_mutex_s *mutex)
 
 	DEBUGASSERT(mutex != NULL);
 	if (mutex != NULL) {
-		FAR struct pthread_tcb_s *rtcb = (FAR struct pthread_tcb_s *)this_task();
+		FAR struct tcb_s *rtcb = this_task();
 		irqstate_t flags;
 
 		flags = enter_critical_section();

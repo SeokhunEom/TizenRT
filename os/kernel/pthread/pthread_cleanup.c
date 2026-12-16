@@ -184,13 +184,18 @@ void pthread_cleanup_push(pthread_cleanup_t routine, FAR void *arg)
 	sched_lock();
 
 	DEBUGASSERT(tcb != NULL);
+	if ((tcb->cmn.flags & TCB_FLAG_TTYPE_MASK) != TCB_FLAG_TTYPE_PTHREAD) {
+		/* Like pthread_cleanup_pop(), ignore callers without a cleanup stack. */
+		sched_unlock();
+		return;
+	}
+
 	DEBUGASSERT_INFO(tcb->tos < CONFIG_PTHREAD_CLEANUP_STACKSIZE,
 		"pthread_cleanup_push: Cleanup stack full (limit=%d). "
 		"Increase CONFIG_PTHREAD_CLEANUP_STACKSIZE\n",
 		CONFIG_PTHREAD_CLEANUP_STACKSIZE);
 
-	if ((tcb->cmn.flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD &&
-	tcb->tos < CONFIG_PTHREAD_CLEANUP_STACKSIZE) {
+	if (tcb->tos < CONFIG_PTHREAD_CLEANUP_STACKSIZE) {
 		unsigned int ndx = tcb->tos;
 
 		tcb->tos++;

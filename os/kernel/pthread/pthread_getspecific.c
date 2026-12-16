@@ -82,10 +82,10 @@
 
 void *pthread_getspecific(pthread_key_t key)
 {
-	struct pthread_tcb_s *rtcb = (FAR struct pthread_tcb_s *)this_task();
-	struct task_group_s *group = rtcb->cmn.group;
+	struct tcb_s *rtcb = this_task();
+	struct task_group_s *group = rtcb->group;
 
-	DEBUGASSERT(group && (rtcb->cmn.flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD);
+	DEBUGASSERT(group);
 
 	/* Check key validation */
 

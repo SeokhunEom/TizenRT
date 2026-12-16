@@ -51,6 +51,13 @@
  * Private Functions
  ************************************************************************/
 
+static void pthread_clear_key(FAR struct tcb_s *tcb, FAR void *arg)
+{
+	if (tcb->group == this_task()->group) {
+		tcb->key_data[*(pthread_key_t *)arg] = NULL;
+	}
+}
+
 /************************************************************************
  * Public Functions
  ************************************************************************/
@@ -78,8 +85,6 @@ int pthread_key_delete(pthread_key_t key)
 {
 	struct tcb_s *rtcb = this_task();
 	struct task_group_s *group = rtcb->group;
-	struct pthread_tcb_s *ptcb;
-	struct join_s *pjoin;
 
 	DEBUGASSERT(group);
 
@@ -92,14 +97,9 @@ int pthread_key_delete(pthread_key_t key)
 
 		group->tg_destructor[key] = NULL;
 
-		/* Delete key data from all of thread in this group */
+		/* The main task and detached threads also have key data. */
 
-		for (pjoin = group->tg_joinhead; pjoin; pjoin = pjoin->next) {
-			ptcb = (struct pthread_tcb_s *)sched_gettcb((pid_t)pjoin->thread);
-			if (ptcb) {
-				ptcb->key_data[key] = NULL;
-			}
-		}
+		sched_foreach(pthread_clear_key, &key);
 
 		/* Mark this key is free */
 

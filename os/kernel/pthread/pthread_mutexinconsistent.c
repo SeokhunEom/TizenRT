@@ -99,12 +99,12 @@ void pthread_mutex_inconsistent(FAR struct pthread_tcb_s *tcb)
 
 	/* Remove and process each mutex from the list of mutexes held by this task */
 
-	while (tcb->mhead != NULL) {
+	while (tcb->cmn.mhead != NULL) {
 		/* Remove the mutex from the TCB list */
 
 		flags = enter_critical_section();
-		mutex = tcb->mhead;
-		tcb->mhead = mutex->flink;
+		mutex = tcb->cmn.mhead;
+		tcb->cmn.mhead = mutex->flink;
 		mutex->flink = NULL;
 		leave_critical_section(flags);
 

@@ -672,6 +672,20 @@ struct tcb_s {
 	struct health_monitor_s health_monitor;
 #endif
 
+#ifndef CONFIG_DISABLE_PTHREAD
+	/* Robust mutex support *********************************************/
+
+#ifndef CONFIG_PTHREAD_MUTEX_UNSAFE
+	FAR struct pthread_mutex_s *mhead;	/* List of mutexes held by thread      */
+#endif
+
+	/* POSIX Thread Specific Data ************************************************ */
+
+#if CONFIG_NPTHREAD_KEYS > 0
+	void *key_data[PTHREAD_KEYS_MAX];
+#endif
+#endif
+
 	int fin_data;			/* Irq notification Data to be handled */
 	int pending_fin_data;		/* Pended irq notification data */
 };
@@ -729,12 +743,6 @@ struct pthread_tcb_s {
 	pthread_addr_t arg;			/* Startup argument                    */
 	FAR void *joininfo;			/* Detach-able info to support join    */
 
-	/* Robust mutex support *********************************************/
-
-#ifndef CONFIG_PTHREAD_MUTEX_UNSAFE
-	FAR struct pthread_mutex_s *mhead;	/* List of mutexes held by thread      */
-#endif
-
 	/* Clean-up stack ***************************************************/
 
 #ifdef CONFIG_PTHREAD_CLEANUP
@@ -746,11 +754,6 @@ struct pthread_tcb_s {
 	struct pthread_cleanup_s stack[CONFIG_PTHREAD_CLEANUP_STACKSIZE];
 #endif
 
-	/* POSIX Thread Specific Data ************************************************ */
-
-#if CONFIG_NPTHREAD_KEYS > 0
-	void *key_data[PTHREAD_KEYS_MAX];
-#endif
 #if defined(CONFIG_BUILD_PROTECTED)
 	struct pthread_region_s *region;
 #endif

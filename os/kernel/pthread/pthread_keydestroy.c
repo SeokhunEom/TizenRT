@@ -73,10 +73,10 @@ void pthread_key_destroy(struct pthread_tcb_s *tcb)
 	int destr_count = 0;
 
 	for (key_index = 0; key_index < PTHREAD_KEYS_MAX; key_index++) {
-		if (tcb->key_data[key_index] != NULL && group->tg_destructor[key_index] != NULL) {
+		if (tcb->cmn.key_data[key_index] != NULL && group->tg_destructor[key_index] != NULL) {
 			/* Execute destructor with data if they are valid */
 
-			group->tg_destructor[key_index](tcb->key_data[key_index]);
+			group->tg_destructor[key_index](tcb->cmn.key_data[key_index]);
 
 			/* Execute destructor until exceeding limitation */
 
